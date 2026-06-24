@@ -1,0 +1,252 @@
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+
+class ForegroundBackgroundLoss(nn.Module):
+
+    def __init__(self):
+        super().__init__()
+
+    def forward(self,
+                pred_prob,
+                target):
+
+        eps = 1e-8
+
+        loss = -(
+            target *
+            torch.log(pred_prob + eps)
+        )
+
+        return loss.mean()
+
+
+
+
+class ReconstructionLoss(nn.Module):
+
+    def __init__(self):
+        super().__init__()
+
+    def forward(self,
+                image,
+                reconstructed,
+                confidence_map):
+
+        J = image.numel()
+
+        loss = (
+            torch.sum(
+                confidence_map * image
+            )
+            +
+            torch.sum(
+                confidence_map *
+                reconstructed
+            )
+        ) / J
+
+        return loss
+
+
+
+
+class ReconstructionLossV2(nn.Module):
+
+    def __init__(self):
+        super().__init__()
+
+    def forward(self,
+                image,
+                reconstructed,
+                confidence_map):
+
+        error = torch.abs(
+            image - reconstructed
+        )
+
+        loss = confidence_map * error
+
+        return loss.mean()
+
+
+
+
+class PartitioningLoss(nn.Module):
+
+    def __init__(self):
+        super().__init__()
+
+    def forward(self,
+                impression_masks):
+
+        std = torch.std(
+            impression_masks,
+            dim=(-2,-1),
+            unbiased=False
+        )
+
+        return std.mean()
+
+
+
+
+class BoundaryOrientedLoss(nn.Module):
+
+    def __init__(self):
+        super().__init__()
+
+    def forward(self,
+                edge_logits,
+                edge_gt):
+
+        return F.binary_cross_entropy_with_logits(
+            edge_logits,
+            edge_gt
+        )
+
+
+
+
+class BinarySegmentationLoss(nn.Module):
+
+    def __init__(self):
+        super().__init__()
+
+    def forward(self,
+                seg_logits,
+                gt_mask):
+
+        return F.binary_cross_entropy_with_logits(
+            seg_logits,
+            gt_mask
+        )
+
+
+
+
+class HbDMLoss(nn.Module):
+
+    def __init__(
+        self,
+        lambda_fbs=0.10,
+        lambda_rs=0.15,
+        lambda_pl=0.05,
+        lambda_bol=0.05
+    ):
+        super().__init__()
+
+        self.lambda_fbs = lambda_fbs
+        self.lambda_rs = lambda_rs
+        self.lambda_pl = lambda_pl
+        self.lambda_bol = lambda_bol
+
+        self.lambda_bs = (
+            1.0
+            - lambda_fbs
+            - lambda_rs
+            - lambda_pl
+            - lambda_bol
+        )
+
+        self.fbs_loss = ForegroundBackgroundLoss()
+
+        self.rs_loss = ReconstructionLossV2()
+
+        self.pl_loss = PartitioningLoss()
+
+        self.bol_loss = BoundaryOrientedLoss()
+
+        self.bs_loss = BinarySegmentationLoss()
+
+    def forward(
+        self,
+
+        seg_logits,
+        seg_gt,
+
+        edge_logits,
+        edge_gt,
+
+        fg_prob,
+        fg_gt,
+
+        image,
+        reconstructed,
+        confidence_map,
+
+        impression_masks
+    ):
+
+        L_fbs = self.fbs_loss(
+            fg_prob,
+            fg_gt
+        )
+
+        L_rs = self.rs_loss(
+            image,
+            reconstructed,
+            confidence_map
+        )
+
+        L_pl = self.pl_loss(
+            impression_masks
+        )
+
+        L_bol = self.bol_loss(
+            edge_logits,
+            edge_gt
+        )
+
+        L_bs = self.bs_loss(
+            seg_logits,
+            seg_gt
+        )
+
+        total_loss = (
+            self.lambda_fbs * L_fbs
+            + self.lambda_rs * L_rs
+            + self.lambda_pl * L_pl
+            + self.lambda_bol * L_bol
+            + self.lambda_bs * L_bs
+        )
+
+        return {
+            "total_loss": total_loss,
+            "L_fbs": L_fbs,
+            "L_rs": L_rs,
+            "L_pl": L_pl,
+            "L_bol": L_bol,
+            "L_bs": L_bs
+        }
+
+
+
+
+
+outputs = model(images)
+
+loss_dict = criterion(
+
+    seg_logits=outputs["segmentation"],
+    seg_gt=masks,
+
+    edge_logits=outputs["edge"],
+    edge_gt=edge_masks,
+
+    fg_prob=outputs["foreground"],
+    fg_gt=foreground_masks,
+
+    image=images,
+    reconstructed=outputs["reconstructed"],
+
+    confidence_map=outputs["confidence_map"],
+
+    impression_masks=outputs["impression_masks"]
+)
+
+loss = loss_dict["total_loss"]
+
+loss.backward()
+optimizer.step()

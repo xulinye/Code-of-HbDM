@@ -1,0 +1,100 @@
+import torchvision.models as models
+
+class HbDM(nn.Module):
+
+    def __init__(self,
+                 num_classes):
+
+        super().__init__()
+
+        backbone = models.resnet101(
+            weights="IMAGENET1K_V1"
+        )
+
+        self.encoder = nn.Sequential(
+            backbone.conv1,
+            backbone.bn1,
+            backbone.relu,
+            backbone.maxpool,
+            backbone.layer1,
+            backbone.layer2,
+            backbone.layer3,
+            backbone.layer4
+        )
+
+        self.gtm = GTM(2048)
+
+        self.rank_a = ManifoldRanking()
+        self.rank_m = ManifoldRanking()
+        self.rank_n = ManifoldRanking()
+        self.rank_o = ManifoldRanking()
+        self.rank_s = ManifoldRanking()
+
+        self.ssam = SSAM(2560)
+
+        self.esfmg = ESFMG(2560)
+
+        self.decoder = Decoder(
+            2560,
+            num_classes
+        )
+
+    def forward(self,image):
+
+        feat = self.encoder(image)
+
+        geo = self.gtm(feat)
+
+        albedo = self.rank_a(
+            geo["albedo"],
+            image
+        )
+
+        metallic = self.rank_m(
+            geo["metallic"],
+            image
+        )
+
+        normal = self.rank_n(
+            geo["normal"],
+            image
+        )
+
+        occlusion = self.rank_o(
+            geo["occlusion"],
+            image
+        )
+
+        specular = self.rank_s(
+            geo["specular"],
+            image
+        )
+
+        fused = torch.cat([
+            albedo,
+            metallic,
+            normal,
+            occlusion,
+            specular
+        ], dim=1)
+
+        slice_feat = self.ssam(
+            fused
+        )
+
+        refined_feat, edge_mask = \
+            self.esfmg(slice_feat)
+
+        logits = self.decoder(
+            refined_feat
+        )
+
+        return {
+            "segmentation": logits,
+            "edge": edge_mask,
+            "albedo": albedo,
+            "metallic": metallic,
+            "normal": normal,
+            "occlusion": occlusion,
+            "specular": specular
+        }

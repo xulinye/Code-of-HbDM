@@ -1,0 +1,35 @@
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+class GTM(nn.Module):
+    """
+    Geometric Transformation Module
+    """
+
+    def __init__(self, in_channels=2048):
+        super().__init__()
+
+        latent_dim = in_channels // 4
+
+        self.albedo_head = nn.Conv2d(in_channels, latent_dim, 1)
+        self.metallic_head = nn.Conv2d(in_channels, latent_dim, 1)
+        self.normal_head = nn.Conv2d(in_channels, latent_dim, 1)
+        self.occlusion_head = nn.Conv2d(in_channels, latent_dim, 1)
+        self.specular_head = nn.Conv2d(in_channels, latent_dim, 1)
+
+    def forward(self, x):
+
+        albedo = self.albedo_head(x)
+        metallic = self.metallic_head(x)
+        normal = self.normal_head(x)
+        occlusion = self.occlusion_head(x)
+        specular = self.specular_head(x)
+
+        return {
+            "albedo": albedo,
+            "metallic": metallic,
+            "normal": normal,
+            "occlusion": occlusion,
+            "specular": specular
+        }

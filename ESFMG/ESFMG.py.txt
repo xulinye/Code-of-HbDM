@@ -1,0 +1,64 @@
+class ESFMG(nn.Module):
+
+    def __init__(self,
+                 channels):
+
+        super().__init__()
+
+        self.theta = nn.Conv2d(
+            channels,
+            channels//2,
+            1
+        )
+
+        self.phi = nn.Conv2d(
+            channels,
+            channels//2,
+            1
+        )
+
+        self.delta = nn.Conv2d(
+            channels,
+            channels,
+            1
+        )
+
+        self.edge_head = nn.Conv2d(
+            channels,
+            1,
+            1
+        )
+
+    def forward(self,x):
+
+        B,C,H,W = x.shape
+
+        theta = self.theta(x)
+
+        phi = self.phi(x)
+
+        theta = theta.flatten(2)
+
+        phi = phi.flatten(2)
+
+        mask = torch.bmm(
+            theta.transpose(1,2),
+            phi
+        )
+
+        mask = F.softmax(
+            mask,
+            dim=-1
+        )
+
+        edge = self.edge_head(x)
+
+        edge = torch.sigmoid(edge)
+
+        refined = x * edge
+
+        refined = self.delta(
+            refined
+        )
+
+        return refined, edge

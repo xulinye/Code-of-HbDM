@@ -1,0 +1,65 @@
+class SSAM(nn.Module):
+
+    def __init__(self,
+                 channels):
+
+        super().__init__()
+
+        self.q = nn.Conv2d(
+            channels,
+            channels//8,
+            1
+        )
+
+        self.k = nn.Conv2d(
+            channels,
+            channels//8,
+            1
+        )
+
+        self.v = nn.Conv2d(
+            channels,
+            channels,
+            1
+        )
+
+        self.gamma = nn.Parameter(
+            torch.zeros(1)
+        )
+
+    def forward(self,x):
+
+        B,C,H,W = x.shape
+
+        q = self.q(x).view(
+            B,-1,H*W
+        ).permute(0,2,1)
+
+        k = self.k(x).view(
+            B,-1,H*W)
+
+        attn = torch.bmm(
+            q,k
+        )
+
+        attn = F.softmax(
+            attn,
+            dim=-1
+        )
+
+        v = self.v(x).view(
+            B,C,H*W
+        )
+
+        out = torch.bmm(
+            v,
+            attn.transpose(1,2)
+        )
+
+        out = out.view(
+            B,C,H,W
+        )
+
+        out = self.gamma*out + x
+
+        return out
